@@ -120,6 +120,46 @@ h1 { margin: 0; font-size: 20px; letter-spacing: 0.2px; }
 
 .hint { color: var(--muted); font-size: 14px; margin: 10px 2px 0; }
 
+/* A tracking hold dims the stage; targets stay where they are. */
+#overlay { transition: opacity 0.4s ease; }
+.stage.held #overlay,
+.stage.held #video { opacity: 0.45; transition: opacity 0.4s ease; }
+.lost {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  padding: 24px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.lost[hidden] { display: none; }
+.lost-card {
+  background: rgb(12 14 18 / 0.82);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 20px 28px;
+  max-width: 420px;
+}
+.lost-card p { margin: 0; }
+.lost-card .lost-title { margin-bottom: 6px; }
+.lost-title { color: var(--text); font-size: 26px; font-weight: 600; margin: 0 0 6px; }
+.hint-chip {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgb(12 14 18 / 0.75);
+  border: 1px solid var(--line);
+  font-size: 14px;
+}
+.hint-chip[hidden] { display: none; }
+.muted { color: var(--muted); }
+
 .panel { display: flex; flex-direction: column; gap: 14px; }
 .group {
   background: var(--surface);

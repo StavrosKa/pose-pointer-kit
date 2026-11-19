@@ -25,6 +25,13 @@
         <div class="stage" id="stage" data-mode="none">
           <video id="video" muted playsinline autoplay></video>
           <canvas id="overlay"></canvas>
+          <div class="lost" id="lost" role="status" aria-live="polite" hidden>
+            <div class="lost-card">
+              <p class="lost-title">Step back into view</p>
+              <p>Time is paused until your hands are seen again for a second.</p>
+            </div>
+          </div>
+          <p class="hint-chip" id="one-wrist" hidden>Only one hand in view</p>
           <div class="placeholder" id="placeholder">
             <p class="placeholder-title">Pick an input to begin</p>
             <p>Camera tracks your wrists with MediaPipe. Mouse drives the right wrist, for testing without a camera.</p>
@@ -49,6 +56,15 @@
             <button type="button" role="radio" aria-checked="false" data-delegate="GPU" id="btn-gpu">GPU</button>
           </div>
           <p class="small" id="delegate-note">Changing it while the camera runs restarts the camera.</p>
+        </div>
+
+        <div class="group">
+          <h2>Smoothing</h2>
+          <div class="seg" role="radiogroup" aria-label="One Euro smoothing">
+            <button type="button" role="radio" aria-checked="true" data-smooth="on" id="btn-smooth-on">One Euro on</button>
+            <button type="button" role="radio" aria-checked="false" data-smooth="off" id="btn-smooth-off">Off</button>
+          </div>
+          <p class="small">Camera only. The thin ring is the raw wrist, the dot the filtered pointer.</p>
         </div>
 
         <button type="button" class="stop" id="btn-stop" disabled>Stop</button>
@@ -81,6 +97,8 @@
           <div class="meter"><span>L wrist</span><div class="bar"><i id="m-left" class="lw"></i></div><b id="m-left-v">–</b></div>
           <div class="meter"><span>R wrist</span><div class="bar"><i id="m-right" class="rw"></i></div><b id="m-right-v">–</b></div>
           <p class="small">Stale guard tripped: <b id="s-stale">0</b></p>
+          <p class="small">Lifecycle: <b id="t-state">–</b> · holds <b id="t-holds">0</b></p>
+          <p class="small">Session time: <b id="s-session">–</b> <span class="muted">(stops during a hold)</span></p>
         </div>
 
         <div class="group">

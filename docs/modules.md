@@ -4,7 +4,7 @@ Everything in `src/core` is pure: no DOM, no MediaPipe, no clock of its own. Eac
 
 All numbers come from `TUNING` (`src/core/tuning.ts`). Pass a copy to change them, and check it with `validateTuning`.
 
-The demo page uses the input sources, the mapping and dwell. The other modules are in the kit and tested but not yet wired into the demo; a frame driver that connects them in the right order is planned.
+The demo page (`demo/main.ts`) wires the input sources, the clocks, the pointer filter, the mapping, dwell and tracking in one step per animation frame, in the order its header comment gives. Calibration, reach gain, placement, aura and head view are in the kit and tested but not yet in the demo.
 
 ## Input (`src/input`)
 

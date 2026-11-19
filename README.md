@@ -38,7 +38,7 @@ Beyond the input sources, the pure core carries the rest of the pipeline from we
 | Tracking | tracking lifecycle | Pause the game when the player steps out of view, resume when they return |
 | Head | head view | A smoothed −1..1 head offset for parallax, kept apart from the pointers |
 
-The demo page uses the input, the mapping and dwell so far. See **[docs/modules.md](docs/modules.md)** for what each module does and its main functions.
+The demo page uses the input, the clocks, the One Euro filter (with an on/off switch, the raw wrist drawn as a thin ring), the mapping, dwell and the tracking lifecycle ("Step back into view", session time that stops during a hold). Calibration, placement and head view are not in the demo yet. See **[docs/modules.md](docs/modules.md)** for what each module does and its main functions.
 
 ## Screenshots
 
@@ -64,6 +64,7 @@ In the demo:
 1. Pick **Camera** (allow the permission prompt) or **Mouse**.
 2. Pick the MediaPipe delegate, **CPU** or **GPU**. Changing it while the camera runs restarts the camera. `?delegate=gpu` in the URL picks it on load.
 3. Raise a hand into one of the rings A, B, C and hold it there until the ring fills.
+4. Step out of view: after 0.3 s the game time holds, after 1 s "Step back into view" shows, and it ends once a hand is seen for 1 s.
 
 The panel shows which landmarks are valid, camera frame rate, inference rate and time, video size, how often each wrist was tracked in the last 5 s, and how often the stale guard tripped.
 

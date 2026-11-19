@@ -109,6 +109,33 @@ check((await page.textContent('#status')) === 'Idle', 'stop: back to idle');
 
 const video = page.video();
 await context.close();
+
+// --- Filter and tracking, with a scripted landmarker in place of MediaPipe -------------------
+// The fake camera shows nobody, so this run swaps the landmarker module for one that reports a
+// right wrist on target A with jitter, loses it from 3.5 s to 6.5 s, then finds it again.
+const scripted = await browser.newContext({ permissions: ['camera'], viewport, deviceScaleFactor: shots ? 2 : 1, colorScheme: 'dark' });
+await scripted.route('**/src/input/poseLandmarker.ts*', (route) =>
+  route.fulfill({ contentType: 'text/javascript', body: scriptedLandmarker() }),
+);
+const p2 = await scripted.newPage();
+p2.on('pageerror', (e) => messages.push(`[pageerror, scripted] ${e.message}`));
+await p2.goto(`${ORIGIN}/`);
+await p2.click('#btn-camera');
+await p2.waitForFunction(() => /Tracking/.test(document.getElementById('status').textContent), null, { timeout: 30000 });
+await p2.waitForTimeout(2500);
+check((await p2.locator('#log li.rw').count()) === 1, 'filter: a jittering wrist on A still selects it once');
+check((await p2.textContent('#t-state')) === 'tracking', 'tracking: running once a wrist was seen');
+await p2.waitForFunction(() => document.getElementById('t-state').textContent === 'hold', null, { timeout: 3000 });
+const heldAt = await p2.textContent('#s-session');
+check(true, `tracking: hold began after the wrist was lost (session ${heldAt})`);
+await p2.waitForFunction(() => !document.getElementById('lost').hidden, null, { timeout: 3000 });
+check(true, 'tracking: "Step back into view" shows during the hold');
+await p2.waitForTimeout(800);
+check((await p2.textContent('#s-session')) === heldAt, 'tracking: session time stops during the hold');
+await p2.waitForFunction(() => document.getElementById('t-state').textContent === 'tracking', null, { timeout: 6000 });
+check(await p2.locator('#lost').isHidden(), 'tracking: hold ended and overlay hidden once the wrist is back');
+check((await p2.textContent('#t-holds')) === '1', 'tracking: exactly one hold');
+await scripted.close();
 await browser.close();
 
 check(external.length === 0, `no request to another host${external.length ? `: ${external.join(' | ')}` : ''}`);
@@ -128,6 +155,33 @@ if (shots && video) {
   console.log(`wrote ${gif}`);
 }
 process.exit(failures.length === 0 ? 0 : 1);
+
+/**
+ * Stands in for src/input/poseLandmarker.ts: 33 landmarks, nose and shoulders fixed, the right
+ * wrist (index 16) on target A (camera x = 1 - 0.16, mirrored) with ±0.01 jitter, gone from
+ * 3.5 s to 6.5 s after the first inference. The left wrist (15) is never visible.
+ */
+function scriptedLandmarker() {
+  return `
+export async function createPoseLandmarker() {
+  let start = null;
+  return {
+    detectForVideo(_video, ts) {
+      start ??= ts;
+      const t = ts - start;
+      const lms = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 0 }));
+      lms[0] = { x: 0.5, y: 0.32, visibility: 0.99 };
+      lms[11] = { x: 0.62, y: 0.55, visibility: 0.99 };
+      lms[12] = { x: 0.38, y: 0.55, visibility: 0.99 };
+      const away = t > 3500 && t < 6500;
+      const j = () => (Math.random() - 0.5) * 0.02;
+      lms[16] = { x: 0.84 + j(), y: 0.3 + j(), visibility: away ? 0 : 0.95 };
+      return { landmarks: [lms] };
+    },
+    close() {},
+  };
+}`;
+}
 
 /** The stage's box in the recording, which is at the viewport's size. */
 async function cropFor(box) {
