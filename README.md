@@ -25,6 +25,21 @@ A small TypeScript kit that turns a person in front of a webcam into pointer inp
 - **Privacy by CSP.** The model and WASM files are vendored and served from your own origin. The demo page carries `Content-Security-Policy: connect-src 'self'`, so no frame, pose or log request can leave the page, and the sources never store or send anything.
 - **Bounded cost.** At most 20 inferences per second, one at a time, never queued, and frames with no new picture are skipped. MediaPipe is loaded with a dynamic `import()` only when the camera starts.
 
+## What's inside
+
+Beyond the input sources, the pure core carries the rest of the pipeline from webcam to game. Every module is a small reducer with no DOM and no clock of its own, tested with examples and fast-check properties.
+
+| Area | Modules | In short |
+|---|---|---|
+| Input | camera, mouse, trace sources, stale-frame guard | One `PoseSource` interface for all of them |
+| Pointer | One Euro pointer filter, clocks, mapping | Smooth wrists, safe time steps, mirrored camera-to-screen mapping |
+| Calibration | comfort grid, calibration, reach gain, placement, aura | Learn where each hand reaches, then place targets only there |
+| Selection | dwell | Hold to select, with forgiving windows and a latch |
+| Tracking | tracking lifecycle | Pause the game when the player steps out of view, resume when they return |
+| Head | head view | A smoothed −1..1 head offset for parallax, kept apart from the pointers |
+
+The demo page uses the input, the mapping and dwell so far. See **[docs/modules.md](docs/modules.md)** for what each module does and its main functions.
+
 ## Screenshots
 
 | Mouse: dwell in progress | Mouse: four selections |
@@ -55,7 +70,7 @@ The panel shows which landmarks are valid, camera frame rate, inference rate and
 Other scripts:
 
 ```sh
-npm test           # 287 unit and property tests (Vitest, fast-check, jsdom)
+npm test           # 513 unit and property tests (Vitest, fast-check, jsdom)
 npm run typecheck
 npm run build      # static site in dist/, MediaPipe files and their licence included
 npm run preview    # serves dist/ on 127.0.0.1:5199
@@ -147,10 +162,11 @@ createDwell(tuning);
 ## Layout
 
 ```
-src/core/     pure logic: frame, mapping, dwell, tuning (no DOM, no MediaPipe)
+src/core/     pure logic: frame, clocks, filter, mapping, calibration, dwell, tracking, head view, tuning
 src/input/    the sources: camera, pointer, trace, stale-frame guard, MediaPipe loader
 demo/         the demo page (index.html, main.ts, style.css)
 public/       vendored MediaPipe WASM and model, with the Apache licence
+docs/         module guide, logo, screenshots and GIF
 scripts/      Playwright smoke test that also renders the README images
 ```
 
