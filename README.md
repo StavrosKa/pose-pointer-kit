@@ -31,9 +31,9 @@ A small TypeScript kit that turns a person in front of a webcam into pointer inp
 |---|---|
 | ![Target A filling while the mouse-driven right wrist holds it](docs/mouse-dwell.png) | ![The selection log after selecting A, B, C and A again](docs/mouse-selections.png) |
 
-![The camera mode with performance indicators](docs/camera.png)
+<p align="center"><img src="docs/camera-real.png" width="702" alt="Camera mode with a real webcam: the three dwell rings over the room, and the indicators panel" /></p>
 
-*Camera mode in an automated run with Chromium's fake camera (a test pattern, so nobody is in view): 640×480 video, 15 inferences per second on the CPU delegate, about 40 ms each.*
+*Camera mode with a real webcam on the CPU delegate: 640×480 video at 15 fps, 15 inferences per second, about 40 ms each, and the stale guard never tripped. Nobody is in the frame yet, so the status reads "No one in view" and every landmark is off.*
 
 ## Quick start
 
