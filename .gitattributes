@@ -1,0 +1,5 @@
+# The vendored MediaPipe files are recorded by SHA-256 in THIRD_PARTY.md, so git must
+# never change a byte of them.
+public/mediapipe/** -text
+*.png binary
+*.gif binary

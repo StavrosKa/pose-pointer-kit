@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The page may fetch only from its own origin: no frame, pose or log request can leave it. -->
+    <meta http-equiv="Content-Security-Policy" content="connect-src 'self'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>pose-pointer-kit demo</title>
+    <link rel="icon" href="./logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <img class="logo" src="./logo.svg" alt="" width="40" height="40" />
+      <div>
+        <h1>pose-pointer-kit</h1>
+        <p class="tagline">Your hands as a pointer. Runs fully on-device.</p>
+      </div>
+      <span class="status" id="status" data-state="idle">Idle</span>
+    </header>
+
+    <main class="layout">
+      <section class="stage-col">
+        <div class="stage" id="stage" data-mode="none">
+          <video id="video" muted playsinline autoplay></video>
+          <canvas id="overlay"></canvas>
+          <div class="placeholder" id="placeholder">
+            <p class="placeholder-title">Pick an input to begin</p>
+            <p>Camera tracks your wrists with MediaPipe. Mouse drives the right wrist, for testing without a camera.</p>
+          </div>
+        </div>
+        <p class="hint" id="hint">Hold a wrist on a ring for 1.5 s to select it. Move away, then come back to select it again.</p>
+      </section>
+
+      <aside class="panel">
+        <div class="group">
+          <h2>Input</h2>
+          <div class="seg" role="radiogroup" aria-label="Input source">
+            <button type="button" role="radio" aria-checked="false" data-source="camera" id="btn-camera">Camera</button>
+            <button type="button" role="radio" aria-checked="false" data-source="mouse" id="btn-mouse">Mouse</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <h2>MediaPipe delegate</h2>
+          <div class="seg" role="radiogroup" aria-label="MediaPipe delegate">
+            <button type="button" role="radio" aria-checked="true" data-delegate="CPU" id="btn-cpu">CPU</button>
+            <button type="button" role="radio" aria-checked="false" data-delegate="GPU" id="btn-gpu">GPU</button>
+          </div>
+          <p class="small" id="delegate-note">Changing it while the camera runs restarts the camera.</p>
+        </div>
+
+        <button type="button" class="stop" id="btn-stop" disabled>Stop</button>
+
+        <div class="group">
+          <h2>Landmarks</h2>
+          <ul class="chips" id="chips">
+            <li data-lm="leftWrist" class="lw">L wrist</li>
+            <li data-lm="rightWrist" class="rw">R wrist</li>
+            <li data-lm="nose" class="nose">Nose</li>
+            <li data-lm="leftShoulder">L shoulder</li>
+            <li data-lm="rightShoulder">R shoulder</li>
+          </ul>
+        </div>
+
+        <div class="group">
+          <h2>Performance</h2>
+          <dl class="stats">
+            <div><dt>Camera</dt><dd id="s-fps">–</dd></div>
+            <div><dt>Inference</dt><dd id="s-hz">–</dd></div>
+            <div><dt>Inference time</dt><dd id="s-ms">–</dd></div>
+            <div><dt>Video size</dt><dd id="s-size">–</dd></div>
+            <div><dt>Frames out</dt><dd id="s-frames">–</dd></div>
+            <div><dt>Last frame</dt><dd id="s-age">–</dd></div>
+          </dl>
+        </div>
+
+        <div class="group">
+          <h2>Tracking, last 5 s</h2>
+          <div class="meter"><span>L wrist</span><div class="bar"><i id="m-left" class="lw"></i></div><b id="m-left-v">–</b></div>
+          <div class="meter"><span>R wrist</span><div class="bar"><i id="m-right" class="rw"></i></div><b id="m-right-v">–</b></div>
+          <p class="small">Stale guard tripped: <b id="s-stale">0</b></p>
+        </div>
+
+        <div class="group">
+          <h2>Selections</h2>
+          <ol class="log" id="log"><li class="empty">None yet</li></ol>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="foot">
+      <p>
+        Nothing leaves this page: video, pose and frames stay in the browser, and the page's
+        Content-Security-Policy (<code>connect-src 'self'</code>) blocks every request to another host.
+      </p>
+    </footer>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
