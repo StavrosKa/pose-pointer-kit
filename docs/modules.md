@@ -11,7 +11,7 @@ The demo page (`demo/main.ts`) wires the input sources, the clocks, the pointer 
 | Module | What it does | Main exports |
 |---|---|---|
 | `poseSource.ts` | The one interface every source implements: `start()`, `latest()`, `dispose()`. `start()` resolves with exactly one of `ready`, `denied`, `no-camera`, `model-failed`. | `PoseSource`, `StartOutcome` |
-| `cameraSource.ts` | MediaPipe Pose Landmarker (lite) on the user-facing camera. One time budget for video, `play()` and model; at most `maxInferenceHz` inferences, never overlapping, never queued; frames with no new picture skipped; an ended track releases everything and publishes one all-invalid frame. | `createCameraSource` |
+| `cameraSource.ts` | MediaPipe Pose Landmarker (lite) on the user-facing camera. One time budget for video, `play()` and model; at most `maxInferenceHz` inferences, never overlapping, never queued; frames with no new picture skipped; an ended track releases everything and publishes one all-invalid frame. The default landmarker tries the GPU delegate first and falls back to CPU. | `createCameraSource` |
 | `staleFrame.ts` | The stale-frame guard: after `staleFrameMs` without a result, one new frame with every landmark invalid, so a stalled model never leaves a frozen "valid" pose. | used by the camera source |
 | `pointerSource.ts` | Mouse, pen or first touch drives the right wrist, through the inverse of the mapping, with a fixed synthetic head and shoulders. One new frame per animation frame. | `createPointerSource` |
 | `traceSource.ts` | Replays a recorded array of frames on its own timestamps, for tests and replays. | `createTraceSource`, `validateTrace` |
@@ -30,7 +30,7 @@ The demo page (`demo/main.ts`) wires the input sources, the clocks, the pointer 
 
 | Module | What it does | Main exports |
 |---|---|---|
-| `comfortGrid.ts` | For each wrist, a 32 × 24 grid over camera space counting where the hand has been. A cell with `cellValidSamples` samples is part of the player's reach. | `createGrid`, `addSample`, `isCellValid`, `markAllValid` |
+| `comfortGrid.ts` | For each wrist, a 16 × 12 grid over camera space counting where the hand has been. A cell with `cellValidSamples` samples is part of the player's reach. | `createGrid`, `addSample`, `isCellValid`, `markAllValid` |
 | `calibration.ts` | The painting phase: the player moves each hand around for 12–30 s to fill the grids. It ends early once the demand is met and the grid stops growing, then holds still with face and shoulders in view to record the neutral head. Hand hint, retry, "skip head view" and, in mouse mode, "use the whole screen". | `createCalibration`, `stepCalibration`, `retryCalibration`, `skipHeadView`, `chooseWholeScreen` |
 | `reachGain.ts` | From the grids, the comfort centre and a reach gain (1.0–1.6), so a player with a small reach still covers the play area. | `computeComfortTransform` |
 | `placement.ts` | Which target slots a wrist can reach (every point of the target's disc inside the frame and inside that wrist's valid cells), and a placement of N targets that fits: simultaneous, sequential, or none. | `isSlotUsable`, `placeTargets` |

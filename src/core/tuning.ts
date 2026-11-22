@@ -45,7 +45,7 @@ export interface Tuning {
   skipHeadViewAfterMs: number;
   /** With no valid wrist for this long, the hand hint shows. tune */
   calibHandHintMs: number;
-  /** The comfort grid over camera space, and the samples a cell needs to count. tune */
+  /** The comfort grid over camera space, and the samples a cell needs to count. 16 x 12 lets cells fill at about 7 inferences a second. tune */
   gridCols: number;
   gridRows: number;
   cellValidSamples: number;
@@ -107,8 +107,8 @@ export const TUNING: Readonly<Tuning> = Object.freeze<Tuning>({
   calmHoldMs: 2000,
   skipHeadViewAfterMs: 5000,
   calibHandHintMs: 1000,
-  gridCols: 32,
-  gridRows: 24,
+  gridCols: 16,
+  gridRows: 12,
   cellValidSamples: 4,
 
   hitRadius: 0.09,
