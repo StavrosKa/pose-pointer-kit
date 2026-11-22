@@ -81,6 +81,51 @@ if (shots) await page.screenshot({ path: path.join(docs, 'mouse-selections.png')
 await glide(at(0.5, 0.7));
 await page.waitForTimeout(600);
 
+// --- Mouse: calibration places the rings only where the pointer has been ----------------------
+const reachText = () => page.textContent('#reach-text');
+const rings = async () =>
+  ((await page.getAttribute('#stage', 'data-rings')) ?? '')
+    .split(' ')
+    .filter(Boolean)
+    .map((s) => s.split(',').map(Number));
+await page.click('#btn-calibrate');
+check(/Move your hand/.test(await reachText()), 'calibration: painting starts');
+check(await page.locator('#btn-whole').isVisible(), 'calibration: "Use the whole screen" is offered with the mouse');
+check((await rings()).length === 0, 'calibration: no rings while painting');
+// Paint the right half of the stage, row by row, until painting ends (12 to 30 s of painting).
+const paintStart = Date.now();
+let shotTaken = false;
+paint: while (Date.now() - paintStart < 40000) {
+  for (let y = 0.06; y <= 0.95; y += 0.06) {
+    await glide(at(0.52, y), 4);
+    await glide(at(0.97, y), 14);
+    if (shots && !shotTaken && Date.now() - paintStart > 6000) {
+      await page.screenshot({ path: path.join(docs, 'calibration.png') });
+      shotTaken = true;
+    }
+    if (/placed|No ring/.test(await reachText())) break paint;
+  }
+}
+const placedText = await reachText();
+check(/3 rings placed/.test(placedText), `calibration: painting the right half places three rings (${placedText})`);
+const placedRings = await rings();
+check(
+  placedRings.length === 3 && placedRings.every(([fx]) => fx > 0.5),
+  `calibration: every ring lies in the painted right half (${placedRings.map(([fx, fy]) => `${fx.toFixed(2)},${fy.toFixed(2)}`).join(' ')})`,
+);
+const [first] = placedRings;
+if (first !== undefined) {
+  const before = await selections();
+  await glide(at(first[0], first[1]));
+  await page.waitForTimeout(1900);
+  check((await selections()) === before + 1, 'calibration: a placed ring selects like the others');
+}
+if (shots) await page.screenshot({ path: path.join(docs, 'calibration-placed.png') });
+await page.click('#btn-calibrate');
+await page.click('#btn-whole');
+check(/3 rings placed/.test(await reachText()), '"Use the whole screen": ends painting and places three rings');
+await glide(at(0.5, 0.7));
+
 // --- Camera ---------------------------------------------------------------------------------
 const started = () =>
   page.waitForFunction(() => !/Starting/.test(document.getElementById('status').textContent), null, { timeout: 60000 });
@@ -135,6 +180,13 @@ check((await p2.textContent('#s-session')) === heldAt, 'tracking: session time s
 await p2.waitForFunction(() => document.getElementById('t-state').textContent === 'tracking', null, { timeout: 6000 });
 check(await p2.locator('#lost').isHidden(), 'tracking: hold ended and overlay hidden once the wrist is back');
 check((await p2.textContent('#t-holds')) === '1', 'tracking: exactly one hold');
+// Camera calibration: the scripted wrist never moves, so it paints one cell, which holds no
+// whole ring. Painting runs to its cap, the calm hold records the head, and no ring is placed.
+await p2.click('#btn-calibrate');
+await p2.waitForFunction(() => /fits|placed/.test(document.getElementById('reach-text').textContent), null, { timeout: 45000 });
+const camText = await p2.textContent('#reach-text');
+check(/No ring fits/.test(camText), `camera calibration: a still wrist places no ring (${camText})`);
+check((await p2.getAttribute('#stage', 'data-rings')) === '', 'camera calibration: no rings shown when none fits');
 await scripted.close();
 await browser.close();
 

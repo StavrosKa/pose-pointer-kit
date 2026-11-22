@@ -8,9 +8,17 @@
 //      with the presence time since the last consumed frame. Camera mode only: the mouse
 //      needs no smoothing.
 //   3. stepTracking on the presence delta, then sessionDelta with this step's hold.
-//   4. stepDwell on the presence delta with the filtered pointers.
+//   4. While calibrating, stepCalibration with the filtered pointers; otherwise stepDwell on
+//      the presence delta with the filtered pointers, mapped with the comfort transform once
+//      calibration has set one.
+//
+// Calibrate paints a comfort grid per wrist while an aura shows the reach found so far, then
+// places the three rings with placeTargets, only where a hand can reach the whole ring.
 import {
   TUNING,
+  auraIntensity,
+  chooseWholeScreen,
+  createCalibration,
   createCameraSource,
   createDwell,
   createPointerFilter,
@@ -18,13 +26,22 @@ import {
   createTracking,
   dwellView,
   makeMapping,
+  placeTargets,
   presenceDelta,
   resetPointerFilter,
   sessionDelta,
+  skipHeadView,
+  stepCalibration,
   stepDwell,
   stepPointerFilter,
   stepTracking,
+  type CalibrationResult,
+  type CalibrationState,
+  type CalibrationStep,
+  type Demand,
   type DwellState,
+  type Mapping,
+  type PlacementResult,
   type PointerFilterState,
   type TrackingState,
   type HitArea,
@@ -71,6 +88,9 @@ const sourceBtns = { camera: $<HTMLButtonElement>('btn-camera'), mouse: $<HTMLBu
 const delegateBtns = { CPU: $<HTMLButtonElement>('btn-cpu'), GPU: $<HTMLButtonElement>('btn-gpu') };
 const chips = [...document.querySelectorAll<HTMLLIElement>('#chips li')];
 const logEl = $('log');
+const calibrateBtn = $<HTMLButtonElement>('btn-calibrate');
+const wholeBtn = $<HTMLButtonElement>('btn-whole');
+const skipHeadBtn = $<HTMLButtonElement>('btn-skip-head');
 
 let delegate: Delegate = new URLSearchParams(location.search).get('delegate')?.toLowerCase() === 'gpu' ? 'GPU' : 'CPU';
 let mode: Mode = 'none';
@@ -112,6 +132,85 @@ let holds = 0;
 /** Whether a wrist has been valid since the source started: tracking runs only from then. */
 let wristSeen = false;
 
+// --- Calibration and placement ----------------------------------------------------------------
+/** Candidate ring centres: a grid over the play area, every ring wholly inside it. */
+const SLOT_COLS = 7;
+const SLOT_ROWS = 4;
+/** Screen pixels per aura sample: the aura is drawn from a coarse image, scaled up smoothly. */
+const AURA_STEP_PX = 10;
+const AURA_RGB = [120, 200, 255] as const;
+/** The running calibration, or null. */
+let calibration: CalibrationState | null = null;
+/** Set once calibration completes: the mapping it gives, and the play aspect it was made for. */
+let calibrated: { result: CalibrationResult; mapping: Mapping; playAspect: number } | null = null;
+/** The ring centres placement chose, or null for the fixed layout. */
+let placed: readonly Vec2[] | null = null;
+let placement: PlacementResult['kind'] | null = null;
+const auraCanvas = document.createElement('canvas');
+const auraCtx = auraCanvas.getContext('2d') as CanvasRenderingContext2D;
+let auraKey = '';
+/** Set when a stage resize dropped the calibration result, until the next calibration. */
+let resized = false;
+
+/** The slots in order of distance from the play-area centre, farthest first, so the rings test the edge of the reach. */
+function candidateSlots(aspect: number): Vec2[] {
+  const r = TARGET_RADIUS;
+  const slots: Vec2[] = [];
+  for (let row = 0; row < SLOT_ROWS; row++) {
+    for (let col = 0; col < SLOT_COLS; col++) {
+      slots.push({ x: r + ((aspect - 2 * r) * col) / (SLOT_COLS - 1), y: r + ((1 - 2 * r) * row) / (SLOT_ROWS - 1) });
+    }
+  }
+  const centre = { x: aspect / 2, y: 0.5 };
+  const far = (p: Vec2): number => Math.hypot(p.x - centre.x, p.y - centre.y);
+  return slots.sort((a, b) => far(b) - far(a));
+}
+
+function startCalibration(): void {
+  if (outcome !== 'ready' || lastFrame === null) return;
+  const v = view();
+  const demand: Demand = { slots: candidateSlots(v.aspect), n: TARGET_LAYOUT.length, r: TARGET_RADIUS, m: 0 };
+  calibration = createCalibration({
+    activeWrists: mode === 'camera' ? ['left', 'right'] : ['right'],
+    mode: mode === 'camera' ? 'camera' : 'simulated',
+    demand,
+    frameAspect: lastFrame.aspect,
+    playAspect: v.aspect,
+    tuning: TUNING,
+  });
+  clearReach(false);
+  resized = false;
+  render();
+}
+
+/** Forgets the calibration result and the placed rings; with `all`, also a calibration in progress. */
+function clearReach(all: boolean): void {
+  if (all) calibration = null;
+  calibrated = null;
+  placed = null;
+  placement = null;
+  auraKey = '';
+  dwell = createDwell(TUNING);
+  // New rings start with no selections; the log keeps the earlier ones.
+  for (const t of TARGET_LAYOUT) counts.set(t.id, 0);
+}
+
+function applyCalibration(step: CalibrationStep): void {
+  const cal = step.state;
+  calibration = cal;
+  for (const event of step.events) {
+    if (event.kind !== 'completed') continue;
+    const { playAspect, frameAspect, demand } = cal.cfg;
+    const mapping = makeMapping({ playAspect, frameAspect, ...event.result.transform });
+    const result = placeTargets(demand, event.result.grids, mapping, TUNING);
+    calibrated = { result: event.result, mapping, playAspect };
+    placement = result.kind;
+    placed = result.kind === 'none' ? null : result.slots.slice(0, TARGET_LAYOUT.length);
+    calibration = null;
+    dwell = createDwell(TUNING);
+  }
+}
+
 function freshTracking(): TrackingState {
   return createTracking({ activeWrists: ['left', 'right'], mode: mode === 'camera' ? 'camera' : 'simulated', tuning: TUNING });
 }
@@ -138,7 +237,7 @@ function resetMeasurements(): void {
   lastFrame = null;
   staleTrips = 0;
   staleNow = false;
-  dwell = createDwell(TUNING);
+  clearReach(true);
   for (const t of TARGET_LAYOUT) {
     activations.set(t.id, 0);
     counts.set(t.id, 0);
@@ -223,6 +322,15 @@ function startMouse(): void {
 sourceBtns.camera.addEventListener('click', startCamera);
 sourceBtns.mouse.addEventListener('click', startMouse);
 stopBtn.addEventListener('click', stop);
+calibrateBtn.addEventListener('click', startCalibration);
+wholeBtn.addEventListener('click', () => {
+  if (calibration !== null) applyCalibration(chooseWholeScreen(calibration));
+  render();
+});
+skipHeadBtn.addEventListener('click', () => {
+  if (calibration !== null) applyCalibration(skipHeadView(calibration));
+  render();
+});
 for (const [name, btn] of Object.entries(delegateBtns) as [Delegate, HTMLButtonElement][]) {
   btn.addEventListener('click', () => {
     if (delegate === name) return;
@@ -248,20 +356,27 @@ function view(): View {
   return { w: box.width, h: box.height, aspect: box.width / Math.max(1, box.height) };
 }
 
+/** The rings: none while calibrating, the placed ones after calibration, the fixed layout otherwise. */
 function hitAreas(v: View): HitArea[] {
-  return TARGET_LAYOUT.map((t) => ({
-    targetId: t.id,
-    activationId: `${t.id}-${activations.get(t.id) ?? 0}`,
-    centre: { x: t.fx * v.aspect, y: t.y },
-    radius: TARGET_RADIUS,
-  }));
+  if (calibration !== null || (calibrated !== null && placed === null)) return [];
+  return TARGET_LAYOUT.flatMap((t, i) => {
+    const centre = placed === null ? { x: t.fx * v.aspect, y: t.y } : placed[i];
+    if (centre === undefined) return [];
+    return [{ targetId: t.id, activationId: `${t.id}-${activations.get(t.id) ?? 0}`, centre, radius: TARGET_RADIUS }];
+  });
 }
 
 /** Screen space (0..A by 0..1, in play-area heights) to canvas pixels. */
 const px = (p: Vec2, v: View): Vec2 => ({ x: p.x * v.h, y: p.y * v.h });
 
-function screenMapping(frame: PoseFrame, v: View) {
+/** The base mapping at gain 1, which calibration paints through and the aura is drawn with. */
+function baseMapping(frame: PoseFrame, v: View): Mapping {
   return makeMapping({ playAspect: v.aspect, frameAspect: frame.aspect, gain: 1, centre: { x: v.aspect / 2, y: 0.5 } });
+}
+
+/** The pointers' mapping: the comfort transform once calibration has set one, else the base mapping. */
+function screenMapping(frame: PoseFrame, v: View): Mapping {
+  return calibrated?.mapping ?? baseMapping(frame, v);
 }
 
 // --- The frame loop -------------------------------------------------------------------------
@@ -275,8 +390,14 @@ function tick(now: number): void {
   const v = view();
   const frame = source?.latest() ?? null;
   sinceFrameMs += dt;
+  // The placed rings and the comfort mapping belong to the stage size they were made for.
+  if (calibrated !== null && Math.abs(calibrated.playAspect - v.aspect) > 1e-3) {
+    clearReach(false);
+    resized = true;
+  }
 
   // 2. A new frame, detected by reference, goes through the pointer filter.
+  const consumed = frame !== null && frame !== lastFrame;
   if (frame !== null && frame !== lastFrame) {
     lastFrame = frame;
     lastFrameAt = now;
@@ -306,7 +427,7 @@ function tick(now: number): void {
       {
         wristValid: { left: frame.landmarks.leftWrist.valid, right: frame.landmarks.rightWrist.valid },
         noseValid: frame.landmarks.nose.valid,
-        calibrating: false,
+        calibrating: calibration !== null,
       },
       dt,
     );
@@ -316,7 +437,18 @@ function tick(now: number): void {
     sessionMs += sessionDelta(dt, tr.holdActive);
   }
 
-  // 4. Dwell, with the filtered pointers in camera mode and the raw ones otherwise.
+  // 4. Calibration, while it runs, with the pointers the dwell would get, still in camera space.
+  if (calibration !== null && frame !== null) {
+    const pointers: Partial<Record<WristId, { valid: true; pos: Vec2 } | { valid: false }>> = {};
+    for (const wrist of calibration.cfg.activeWrists) {
+      const lm = frame.landmarks[WRIST_LANDMARK[wrist]];
+      const cam = !lm.valid ? undefined : filterOn() ? filtered[wrist] : lm.pos;
+      pointers[wrist] = cam === undefined ? { valid: false } : { valid: true, pos: cam };
+    }
+    applyCalibration(stepCalibration(calibration, { pointers, frameConsumed: consumed, head: frame.landmarks }, dt));
+  }
+
+  // 5. Dwell, with the filtered pointers in camera mode and the raw ones otherwise.
   const areas = hitAreas(v);
   const mapping = frame === null ? null : screenMapping(frame, v);
   const pointerAt = (wrist: WristId): Vec2 | null => {
@@ -370,8 +502,45 @@ function draw(
   ctx.clearRect(0, 0, v.w, v.h);
   if (mode === 'none') return;
 
+  if (calibration !== null && frame !== null) {
+    // The reach found so far, through the base mapping the painting uses.
+    const key = `cal|${calibration.validCellCount}|${v.w}x${v.h}`;
+    drawAura(calibration.grids, baseMapping(frame, v), v, 0.75, key);
+  } else if (calibrated !== null) {
+    // After calibration, faintly: the reach through the comfort mapping, which stretches it over the stage.
+    drawAura(calibrated.result.grids, calibrated.mapping, v, 0.22, `done|${v.w}x${v.h}`);
+  }
   for (const area of areas) drawTarget(area, v, now);
   if (frame !== null && project !== null) drawPose(frame, project, pointers, v);
+}
+
+/** The aura, sampled every AURA_STEP_PX on a small canvas that is redrawn only when `key` changes. */
+function drawAura(grids: CalibrationResult['grids'], mapping: Mapping, v: View, alpha: number, key: string): void {
+  const cols = Math.max(1, Math.ceil(v.w / AURA_STEP_PX));
+  const rows = Math.max(1, Math.ceil(v.h / AURA_STEP_PX));
+  if (key !== auraKey) {
+    auraKey = key;
+    auraCanvas.width = cols;
+    auraCanvas.height = rows;
+    const img = auraCtx.createImageData(cols, rows);
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const pt = { x: ((x + 0.5) * AURA_STEP_PX) / v.h, y: ((y + 0.5) * AURA_STEP_PX) / v.h };
+        const k = auraIntensity(pt, grids, mapping, TUNING);
+        const i = (y * cols + x) * 4;
+        img.data[i] = AURA_RGB[0];
+        img.data[i + 1] = AURA_RGB[1];
+        img.data[i + 2] = AURA_RGB[2];
+        img.data[i + 3] = Math.round(k * 255);
+      }
+    }
+    auraCtx.putImageData(img, 0, 0);
+  }
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(auraCanvas, 0, 0, cols * AURA_STEP_PX, rows * AURA_STEP_PX);
+  ctx.restore();
 }
 
 function drawTarget(area: HitArea, v: View, now: number): void {
@@ -581,6 +750,40 @@ function render(): void {
   setText('t-state', !live ? (mode === 'mouse' ? 'off (mouse)' : '–') : trackingNow.hold ? 'hold' : 'tracking');
   setText('t-holds', String(holds));
   setText('s-session', mode === 'none' ? '–' : `${(sessionMs / 1000).toFixed(1)} s`);
+
+  // The ring centres as fractions of the stage, for scripts/smoke.mjs.
+  const v = view();
+  stage.dataset.rings = hitAreas(v)
+    .map((a) => `${(a.centre.x / v.aspect).toFixed(4)},${a.centre.y.toFixed(4)}`)
+    .join(' ');
+  const ready = outcome === 'ready' && lastFrame !== null;
+  calibrateBtn.disabled = !ready;
+  setText('btn-calibrate', calibration !== null ? 'Restart calibration' : calibrated !== null ? 'Calibrate again' : 'Calibrate');
+  wholeBtn.hidden = !(calibration?.phase === 'painting' && calibration.cfg.mode === 'simulated');
+  skipHeadBtn.hidden = !(calibration?.phase === 'calm' && calibration.skipOffered);
+  setText('reach-text', reachText(ready));
+}
+
+function reachText(ready: boolean): string {
+  if (calibration !== null) {
+    const cal = calibration;
+    if (cal.phase === 'calm') {
+      return cal.keepInView ? 'Keep your face and shoulders in view.' : 'Sit still and look at the screen: recording your neutral head.';
+    }
+    const hands = cal.cfg.activeWrists.length > 1 ? 'hands' : 'hand';
+    const lead = cal.handHint ? `No ${hands} seen. ` : '';
+    const met = cal.demandMet ? ' The rings already fit.' : '';
+    return `${lead}Move your ${hands} over everything you can reach comfortably. ${(cal.paintingMs / 1000).toFixed(1)} s, ${cal.validCellCount} cells.${met}`;
+  }
+  if (calibrated !== null) {
+    const gain = calibrated.result.transform.gain.toFixed(2);
+    if (placement === 'none') return `Reach gain ${gain}. No ring fits wholly inside your reach: calibrate again and reach further.`;
+    const n = placed?.length ?? 0;
+    const how = placement === 'sequential' ? ', overlapping, so the game would show them one at a time' : '';
+    return `Reach gain ${gain}. ${n} ring${n === 1 ? '' : 's'} placed where you can reach${how}.`;
+  }
+  if (resized) return 'The stage changed size, so the rings went back to the fixed layout. Calibrate again.';
+  return ready ? 'Calibrate to place the rings where you can reach.' : 'Start an input, then calibrate to place the rings where you can reach.';
 }
 
 const smoothBtns = { on: $<HTMLButtonElement>('btn-smooth-on'), off: $<HTMLButtonElement>('btn-smooth-off') };
