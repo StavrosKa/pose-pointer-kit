@@ -52,6 +52,10 @@ export const LANDMARK_INDEX = {
   rightShoulder: 12,
   leftWrist: 15,
   rightWrist: 16,
+  leftPinky: 17,
+  rightPinky: 18,
+  leftIndex: 19,
+  rightIndex: 20,
 } as const;
 
 /**

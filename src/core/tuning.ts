@@ -87,7 +87,8 @@ export interface Tuning {
 export const TUNING: Readonly<Tuning> = Object.freeze<Tuning>({
   minVisibility: 0.5,
   oneEuroMinCutoffHz: 1.2,
-  oneEuroBeta: 0.02,
+  // Positions are 0..1, not pixels: the usual 0.007 per pixel at 640 px is about 4.5 here.
+  oneEuroBeta: 1.5,
   oneEuroDCutoffHz: 1.0,
 
   reachGainMin: 1.0,
@@ -150,7 +151,7 @@ interface DeclaredRange {
 const RANGES: { readonly [K in keyof Tuning]: DeclaredRange } = {
   minVisibility: { min: 0, max: 1 },
   oneEuroMinCutoffHz: { min: 0.0001, max: 10 },
-  oneEuroBeta: { min: 0, max: 1 },
+  oneEuroBeta: { min: 0, max: 10 },
   oneEuroDCutoffHz: { min: 0.0001, max: 10 },
 
   reachGainMin: { min: 1.0, max: 1.6 },

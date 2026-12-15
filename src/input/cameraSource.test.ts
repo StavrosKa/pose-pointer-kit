@@ -642,7 +642,17 @@ describe('nothing is sent or stored', () => {
 const MIN_GAP_MS = 1000 / TUNING.maxInferenceHz;
 /** The number of landmarks MediaPipe's pose model gives. */
 const POSE_SIZE = 33;
-const LANDMARK = { nose: 0, leftShoulder: 11, rightShoulder: 12, leftWrist: 15, rightWrist: 16 } as const;
+const LANDMARK = {
+  nose: 0,
+  leftShoulder: 11,
+  rightShoulder: 12,
+  leftWrist: 15,
+  rightWrist: 16,
+  leftPinky: 17,
+  rightPinky: 18,
+  leftIndex: 19,
+  rightIndex: 20,
+} as const;
 
 /** A pose whose landmark i is at a position of its own, so that a wrong index shows. All are visible and in the frame. */
 function distinctPose(size = POSE_SIZE): { x: number; y: number; visibility: number }[] {
@@ -822,18 +832,26 @@ describe('the default frame scheduler', () => {
 });
 
 describe('the loop: the frames', () => {
-  it('takes the nose from 0, the shoulders from 11 and 12 and the wrists from 15 and 16, MediaPipe left on the left, with no mirroring', async () => {
+  it('takes the nose from 0, the shoulders from 11 and 12, and each hand from its wrist, pinky and index (15, 17, 19 and 16, 18, 20), MediaPipe left on the left, with no mirroring', async () => {
     const h = await runningHarness();
     const pose = distinctPose();
     h.landmarker.detectForVideo.mockImplementation(() => ({ landmarks: [pose] }));
     await tick(h, 0);
     const { landmarks } = h.source.latest() as PoseFrame;
     const pos = (i: number) => ({ x: pose[i]?.x, y: pose[i]?.y });
+    const mean = (...ids: number[]) => ({
+      x: ids.reduce((s, i) => s + (pose[i]?.x ?? 0), 0) / ids.length,
+      y: ids.reduce((s, i) => s + (pose[i]?.y ?? 0), 0) / ids.length,
+    });
     expect(landmarks.nose.pos).toEqual(pos(LANDMARK.nose));
     expect(landmarks.leftShoulder.pos).toEqual(pos(LANDMARK.leftShoulder));
     expect(landmarks.rightShoulder.pos).toEqual(pos(LANDMARK.rightShoulder));
-    expect(landmarks.leftWrist.pos).toEqual(pos(LANDMARK.leftWrist));
-    expect(landmarks.rightWrist.pos).toEqual(pos(LANDMARK.rightWrist));
+    const close = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+      expect(a.x).toBeCloseTo(b.x, 12);
+      expect(a.y).toBeCloseTo(b.y, 12);
+    };
+    close(landmarks.leftWrist.pos, mean(LANDMARK.leftWrist, LANDMARK.leftPinky, LANDMARK.leftIndex));
+    close(landmarks.rightWrist.pos, mean(LANDMARK.rightWrist, LANDMARK.rightPinky, LANDMARK.rightIndex));
     for (const key of ['nose', 'leftShoulder', 'rightShoulder', 'leftWrist', 'rightWrist'] as const) {
       expect(landmarks[key].valid, key).toBe(true);
     }
@@ -854,6 +872,23 @@ describe('the loop: the frames', () => {
     expect(short.landmarks.rightWrist.valid).toBe(false);
   });
 
+  it('leaves an invalid knuckle out of the hand, and an invalid wrist makes the hand invalid whatever its knuckles', async () => {
+    const h = await runningHarness();
+    const pose = distinctPose();
+    pose[LANDMARK.rightPinky] = { x: 0.9, y: 0.9, visibility: 0 };
+    h.landmarker.detectForVideo.mockImplementation(() => ({ landmarks: [pose] }));
+    await tick(h, 0);
+    const hand = (h.source.latest() as PoseFrame).landmarks.rightWrist;
+    const w = pose[LANDMARK.rightWrist]!;
+    const k = pose[LANDMARK.rightIndex]!;
+    expect(hand.valid).toBe(true);
+    expect(hand.pos.x).toBeCloseTo((w.x + k.x) / 2, 12);
+    expect(hand.pos.y).toBeCloseTo((w.y + k.y) / 2, 12);
+    pose[LANDMARK.rightWrist] = { x: 0.5, y: 0.5, visibility: 0 };
+    await tick(h, MIN_GAP_MS);
+    expect((h.source.latest() as PoseFrame).landmarks.rightWrist.valid).toBe(false);
+  });
+
   it('computes validity with isLandmarkValid: the visibility floor of TUNING and the edges of the frame', async () => {
     const h = await runningHarness();
     const cases: [string, { x: number; y: number; visibility?: number }, boolean][] = [
@@ -870,7 +905,8 @@ describe('the loop: the frames', () => {
       ['y above 1', { x: 0.5, y: 1.001, visibility: 1 }, false],
     ];
     for (const [name, point, expected] of cases) {
-      const pose = distinctPose();
+      // No knuckles, so the hand is the wrist alone.
+      const pose = distinctPose(LANDMARK.rightWrist + 1);
       pose[LANDMARK.rightWrist] = point as (typeof pose)[number];
       h.landmarker.detectForVideo.mockImplementation(() => ({ landmarks: [pose] }));
       await tick(h, MIN_GAP_MS);
