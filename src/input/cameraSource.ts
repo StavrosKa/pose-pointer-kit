@@ -32,8 +32,8 @@
 //   so an inference never starts more often than the cap. On a 30 fps camera that
 //   gives every second frame, 15 Hz: the cap is a ceiling, not a target.
 // Otherwise one inference runs, with the clock's time as its timestamp. Each result becomes
-// a new PoseFrame (landmarks 0, 11, 12, 15 and 16, MediaPipe "left" on the player's left
-// side, validity from isLandmarkValid, positions as the camera gives them) and goes
+// a new PoseFrame (landmarks 0, 11, 12, and each wrist, 15 and 16, averaged with its valid pinky
+// and index knuckles, 17 to 20; MediaPipe "left" on the player's left side, validity from isLandmarkValid, positions as the camera gives them) and goes
 // through the stale-frame helper. A timer armed at each result calls the helper when no
 // result comes: it fires after staleFrameMs, and if the clock does not yet show more than
 // staleFrameMs it arms itself again for the rest, until the stall is seen, so a stalled
@@ -243,15 +243,29 @@ export function createCameraSource(options: CameraSourceOptions): PoseSource {
     return { pos, valid: isLandmarkValid(point.visibility ?? 0, pos, tuning) };
   }
 
+  /**
+   * The hand: the wrist, averaged with whichever of its pinky and index knuckles are valid. The pose
+   * model's wrist alone jitters and sits below the palm; the mean is steadier and where the player
+   * feels the hand is. The wrist alone decides validity.
+   */
+  function handOf(pose: readonly LandmarkLike[] | undefined, wrist: number, pinky: number, index: number): { pos: Vec2; valid: boolean } {
+    const base = landmarkOf(pose, wrist);
+    if (!base.valid) return base;
+    const points = [base, landmarkOf(pose, pinky), landmarkOf(pose, index)].filter((l) => l.valid);
+    const mean = (axis: 'x' | 'y') => points.reduce((sum, l) => sum + l.pos[axis], 0) / points.length;
+    return { pos: { x: mean('x'), y: mean('y') }, valid: true };
+  }
+
   /** The new frame for a result: five landmarks from their indices, MediaPipe's "left" on the player's left. */
   function frameOf(result: LandmarkResultLike, t: number): PoseFrame {
     const pose = result.landmarks[0];
+    const i = LANDMARK_INDEX;
     return {
       t,
       aspect: readAspect(),
       landmarks: {
-        leftWrist: landmarkOf(pose, LANDMARK_INDEX.leftWrist),
-        rightWrist: landmarkOf(pose, LANDMARK_INDEX.rightWrist),
+        leftWrist: handOf(pose, i.leftWrist, i.leftPinky, i.leftIndex),
+        rightWrist: handOf(pose, i.rightWrist, i.rightPinky, i.rightIndex),
         nose: landmarkOf(pose, LANDMARK_INDEX.nose),
         leftShoulder: landmarkOf(pose, LANDMARK_INDEX.leftShoulder),
         rightShoulder: landmarkOf(pose, LANDMARK_INDEX.rightShoulder),
